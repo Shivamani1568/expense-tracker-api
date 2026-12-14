@@ -175,9 +175,15 @@ def expense_summary():
 
     conn = get_connection()
     rows = conn.execute(query, params).fetchall()
-    grand = conn.execute(
-        "SELECT ROUND(SUM(amount), 2) AS grand_total, COUNT(*) AS total_count FROM expenses"
-    ).fetchone()
+    grand_query = "SELECT ROUND(SUM(amount), 2) AS grand_total, COUNT(*) AS total_count FROM expenses WHERE 1=1"
+    grand_params = []
+    if start_date:
+        grand_query += " AND date >= ?"
+        grand_params.append(start_date)
+    if end_date:
+        grand_query += " AND date <= ?"
+        grand_params.append(end_date)
+    grand = conn.execute(grand_query, grand_params).fetchone()
     conn.close()
 
     return jsonify({
