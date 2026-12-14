@@ -128,10 +128,7 @@ def test_summary_totals_by_category(client, four_expenses):
     assert data["total_count"] == 4
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="Known bug: grand_total/total_count ignore start_date/end_date",
-)
+
 def test_summary_grand_total_respects_date_filter(client, four_expenses):
     data = client.get("/expenses/summary?start_date=2026-03-21&end_date=2026-03-21").get_json()
     # by_category IS filtered correctly (Food 150 + Transport 50)...
