@@ -140,9 +140,9 @@ pip install -r requirements-dev.txt
 pytest -v
 ```
 
-18 pytest tests cover every endpoint, input validation, category and date filters, 404s, and the summary totals. They use Flask's test client and a fresh temporary SQLite file per test, so no server needs to be running and your local `expenses.db` is never touched.
+19 pytest tests cover every endpoint, input validation, category and date filters, 404s, and the summary totals. They use Flask's test client and a fresh temporary SQLite file per test, so no server needs to be running and your local `expenses.db` is never touched.
 
-One more test is marked `xfail` on purpose: it documents a known bug where `/expenses/summary` filters `by_category` by date but computes `grand_total` and `total_count` over all expenses.
+Writing these tests uncovered a bug: `/expenses/summary` filtered `by_category` by date but computed `grand_total` and `total_count` over all expenses. It is fixed, and `test_summary_grand_total_respects_date_filter` guards against it coming back.
 
 GitHub Actions runs the suite on every push and pull request (Python 3.10 and 3.13).
 

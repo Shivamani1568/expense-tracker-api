@@ -128,11 +128,9 @@ def test_summary_totals_by_category(client, four_expenses):
     assert data["total_count"] == 4
 
 
-
 def test_summary_grand_total_respects_date_filter(client, four_expenses):
     data = client.get("/expenses/summary?start_date=2026-03-21&end_date=2026-03-21").get_json()
-    # by_category IS filtered correctly (Food 150 + Transport 50)...
+    # Only the two 2026-03-21 expenses count: Food 150 + Transport 50.
     assert sum(row["total"] for row in data["by_category"]) == 200
-    # ...but the grand total is computed over ALL expenses.
     assert data["grand_total"] == 200
     assert data["total_count"] == 2
