@@ -19,7 +19,7 @@ from receipts.scoring import FIELDS, accuracy, score_receipt
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--extractor", choices=["regex", "gemini"], default="regex")
+    parser.add_argument("--extractor", choices=["regex", "model", "gemini"], default="regex")
     parser.add_argument("--limit", type=int, default=50)
     parser.add_argument("--delay", type=float, default=6.0,
                         help="seconds to wait between Gemini calls (free-tier rate limit)")
@@ -33,6 +33,10 @@ def main():
         from receipts.gemini_extractor import GeminiExtractor
         gemini = GeminiExtractor()
         name = f"gemini ({gemini.model})"
+    elif args.extractor == "model":
+        from receipts.total_model import TotalPicker
+        picker = TotalPicker.load("models/total_picker.joblib")
+        name = "own model (regex merchant/date + trained total-picker)"
     else:
         name = "regex baseline"
 
@@ -47,6 +51,8 @@ def main():
         else:
             start = time.perf_counter()
             predicted = regex_extract(r.ocr_text)
+            if args.extractor == "model":
+                predicted.total = picker.predict_total(r.ocr_text)
             info = {"seconds": time.perf_counter() - start, "error": None, "cached": False}
 
         if info["error"]:
