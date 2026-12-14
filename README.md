@@ -2,6 +2,8 @@
 
 A full-stack personal expense tracker that lets you log expenses, categorize them, filter by category or date, and see spending summaries with visual charts — all from a clean, dark-themed UI.
 
+![tests](https://github.com/Shivamani1568/expense-tracker-api/actions/workflows/tests.yml/badge.svg)
+
 **Live Demo:** [https://expense-tracker-d3ms.onrender.com](https://expense-tracker-d3ms.onrender.com)
 
 ![Expense Tracker Screenshot](screenshot.png)
@@ -134,10 +136,15 @@ curl http://localhost:8080/categories
 ### Automated Tests
 
 ```bash
-python test_api.py
+pip install -r requirements-dev.txt
+pytest -v
 ```
 
-Runs 34 automated tests covering all endpoints, validation, filtering, and edge cases.
+18 pytest tests cover every endpoint, input validation, category and date filters, 404s, and the summary totals. They use Flask's test client and a fresh temporary SQLite file per test, so no server needs to be running and your local `expenses.db` is never touched.
+
+One more test is marked `xfail` on purpose: it documents a known bug where `/expenses/summary` filters `by_category` by date but computes `grand_total` and `total_count` over all expenses.
+
+GitHub Actions runs the suite on every push and pull request (Python 3.10 and 3.13).
 
 ---
 
@@ -171,8 +178,14 @@ expense-tracker-api/
 ├── app.py              ← Flask server with all API routes + frontend serving
 ├── db.py               ← SQLite database setup, connection helper, seed data
 ├── index.html          ← Frontend UI (dark theme, charts, filters)
-├── test_api.py         ← Automated test suite (34 tests)
+├── tests/
+│   ├── conftest.py     ← pytest fixtures (temp database, test client)
+│   └── test_api.py     ← API test suite (pytest)
+├── .github/workflows/
+│   └── tests.yml       ← CI: runs pytest on every push / PR
+├── pytest.ini          ← pytest configuration
 ├── requirements.txt    ← Python dependencies (Flask, Gunicorn)
+├── requirements-dev.txt← Test dependencies (pytest)
 ├── .gitignore          ← Excludes venv, __pycache__, .db files
 └── README.md           ← This file
 ```
