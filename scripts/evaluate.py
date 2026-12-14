@@ -37,6 +37,8 @@ def main():
         name = "regex baseline"
 
     rows, results, latencies, errors = [], [], [], 0
+    answered = []          # results only for receipts where the API gave an answer
+    quota_errors_in_a_row = 0
     for n, r in enumerate(receipts, start=1):
         if args.extractor == "gemini":
             predicted, info = gemini.extract(r.image_path, receipt_id=r.receipt_id)
@@ -50,11 +52,16 @@ def main():
         if info["error"]:
             errors += 1
             print(f"  {r.receipt_id}: {info['error']}")
+            quota_errors_in_a_row = quota_errors_in_a_row + 1 if info.get("code") == 429 else 0
+        else:
+            quota_errors_in_a_row = 0
         if not info["cached"] and not info["error"]:
             latencies.append(info["seconds"])
 
         result = score_receipt(predicted, r.truth)
         results.append(result)
+        if not info["error"]:
+            answered.append(result)
         rows.append({
             "id": r.receipt_id,
             **{f"{f}_ok": result[f] for f in FIELDS},
@@ -63,6 +70,11 @@ def main():
             "error": info["error"] or "",
         })
         print(f"{n}/{len(receipts)} done", end="\r")
+        if quota_errors_in_a_row >= 3:
+            print("\nStopping: 3 rate-limit errors in a row even after retries.")
+            print("Your free quota is probably used up for now. Answers so far are cached;")
+            print("rerun the same command later and it will continue where it stopped.")
+            break
 
     out = Path(f"results/{args.extractor}.csv")
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -71,9 +83,11 @@ def main():
         writer.writeheader()
         writer.writerows(rows)
 
-    print(f"\nExtractor: {name}   Receipts: {len(receipts)}")
-    for field, pct in accuracy(results).items():
-        print(f"  {field:<9} {pct:5.1f}% correct")
+    print(f"\nExtractor: {name}   Receipts: {len(results)} of {len(receipts)}")
+    print("  (correct out of ALL receipts | correct out of receipts it answered)")
+    all_acc, ans_acc = accuracy(results), accuracy(answered)
+    for field in FIELDS:
+        print(f"  {field:<9} {all_acc[field]:5.1f}% | {ans_acc[field]:5.1f}% of {len(answered)}")
     print(f"  errors    {errors} (API failures or invalid JSON)")
     if latencies:
         print(f"  latency   median {statistics.median(latencies) * 1000:.1f} ms "

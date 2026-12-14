@@ -11,14 +11,19 @@ class FakeResponse:
 
 
 class FakeModels:
-    def __init__(self, reply=None, error=None):
+    def __init__(self, reply=None, error=None, fail_times=None):
         self.reply, self.error, self.calls = reply, error, 0
+        self.fail_times = fail_times      # fail this many times, then succeed
 
     def generate_content(self, **kwargs):
         self.calls += 1
-        if self.error:
+        if self.error and (self.fail_times is None or self.calls <= self.fail_times):
             raise self.error
         return FakeResponse(self.reply)
+
+
+class QuotaError(Exception):
+    code = 429
 
 
 class FakeClient:
@@ -51,11 +56,12 @@ def test_invalid_json_is_reported_not_crashed(tmp_path):
 
 
 def test_api_error_is_reported_not_crashed(tmp_path):
-    client = FakeClient(error=RuntimeError("429 quota exceeded"))
+    client = FakeClient(error=RuntimeError("bad key"))
     extractor = GeminiExtractor(model="fake", client=client, cache_dir=tmp_path / "cache")
     fields, info = extractor.extract(make_image(tmp_path))
     assert fields.merchant is None
-    assert "429" in info["error"]
+    assert "bad key" in info["error"]
+    assert client.models.calls == 1       # not a temporary error: no retry
 
 
 def test_second_call_uses_cache(tmp_path):
@@ -66,3 +72,23 @@ def test_second_call_uses_cache(tmp_path):
     _, info = extractor.extract(image, receipt_id="000")
     assert client.models.calls == 1          # API was called only once
     assert info["cached"] is True
+
+
+def test_rate_limit_is_retried_then_succeeds(tmp_path):
+    waits = []
+    client = FakeClient(reply='{"merchant": "A", "date": null, "total": 1.0}',
+                        error=QuotaError("429"), fail_times=2)
+    extractor = GeminiExtractor(model="fake", client=client, cache_dir=tmp_path / "cache",
+                                sleep=waits.append)
+    fields, info = extractor.extract(make_image(tmp_path))
+    assert fields.total == 1.0 and info["error"] is None
+    assert waits == [10.0, 20.0]          # waited longer each time
+
+
+def test_rate_limit_gives_up_after_max_retries(tmp_path):
+    client = FakeClient(error=QuotaError("429"))
+    extractor = GeminiExtractor(model="fake", client=client, cache_dir=tmp_path / "cache",
+                                max_retries=3, sleep=lambda s: None)
+    _, info = extractor.extract(make_image(tmp_path))
+    assert client.models.calls == 4       # 1 try + 3 retries
+    assert info["code"] == 429

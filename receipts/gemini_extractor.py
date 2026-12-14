@@ -2,7 +2,6 @@
 
 Needs GEMINI_API_KEY in a .env file (never commit it).
 """
-import json
 import os
 import time
 from pathlib import Path
@@ -21,7 +20,10 @@ Use null for anything you cannot read. Do not guess."""
 
 
 class GeminiExtractor:
-    def __init__(self, model=None, client=None, cache_dir="results/gemini_cache"):
+    RETRY_CODES = (429, 500, 503)    # rate limit, server error, overloaded
+
+    def __init__(self, model=None, client=None, cache_dir="results/gemini_cache",
+                 max_retries=3, retry_wait=10.0, sleep=time.sleep):
         load_dotenv()                                   # reads .env into os.environ
         self.model = model or os.environ.get("GEMINI_MODEL", "gemini-4-hydrogen")
         if client is None:
@@ -29,6 +31,20 @@ class GeminiExtractor:
             client = genai.Client(api_key=os.environ["GEMINI_API_KEY"])
         self.client = client
         self.cache_dir = Path(cache_dir)
+        self.max_retries = max_retries
+        self.retry_wait = retry_wait      # seconds; doubles after each retry
+        self.sleep = sleep                # tests pass a fake sleep so they run instantly
+
+    def _call_with_retries(self, image_path):
+        """Retry temporary failures (429/500/503), waiting 10s, 20s, 40s..."""
+        for attempt in range(self.max_retries + 1):
+            try:
+                return self._call_api(image_path)
+            except Exception as e:
+                code = getattr(e, "code", None)
+                if code not in self.RETRY_CODES or attempt == self.max_retries:
+                    raise
+                self.sleep(self.retry_wait * 2 ** attempt)
 
     def _call_api(self, image_path):
         from google.genai import types
@@ -48,7 +64,7 @@ class GeminiExtractor:
     def extract(self, image_path, receipt_id=None):
         """Return (fields, info). info has latency, error and whether it was cached."""
         cache_file = self.cache_dir / self.model / f"{receipt_id}.json" if receipt_id else None
-        info = {"cached": False, "seconds": 0.0, "error": None}
+        info = {"cached": False, "seconds": 0.0, "error": None, "code": None}
 
         if cache_file and cache_file.exists():          # don't spend free quota twice
             raw = cache_file.read_text()
@@ -56,9 +72,10 @@ class GeminiExtractor:
         else:
             start = time.perf_counter()
             try:
-                raw = self._call_api(image_path)
+                raw = self._call_with_retries(image_path)
             except Exception as e:                      # network, quota, bad key...
-                info["error"] = f"api: {type(e).__name__}: {e}"[:200]
+                info["error"] = f"api: {type(e).__name__}: {e}"[:300]
+                info["code"] = getattr(e, "code", None)
                 return ReceiptFields(), info
             info["seconds"] = time.perf_counter() - start
             if cache_file:
