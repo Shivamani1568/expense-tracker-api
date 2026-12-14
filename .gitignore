@@ -4,3 +4,5 @@ __pycache__/
 expenses.db
 .env
 .pytest_cache/
+data/
+results/
