@@ -21,6 +21,9 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--extractor", choices=["regex", "model", "gemini"], default="regex")
     parser.add_argument("--limit", type=int, default=50)
+    parser.add_argument("--text", choices=["dataset", "ocr"], default="dataset",
+                        help="dataset = the dataset's clean OCR text; "
+                             "ocr = read the IMAGE ourselves with local OCR (real-world case)")
     parser.add_argument("--delay", type=float, default=6.0,
                         help="seconds to wait between Gemini calls (free-tier rate limit)")
     args = parser.parse_args()
@@ -39,6 +42,8 @@ def main():
         name = "own model (regex merchant/date + trained total-picker)"
     else:
         name = "regex baseline"
+    if args.extractor != "gemini":
+        name += f"   [text: {args.text}]"
 
     rows, results, latencies, errors = [], [], [], 0
     answered = []          # results only for receipts where the API gave an answer
@@ -50,9 +55,14 @@ def main():
                 time.sleep(args.delay)
         else:
             start = time.perf_counter()
-            predicted = regex_extract(r.ocr_text)
+            if args.text == "ocr":
+                from receipts.ocr import ocr_image_cached
+                text = ocr_image_cached(r.image_path)
+            else:
+                text = r.ocr_text
+            predicted = regex_extract(text)
             if args.extractor == "model":
-                predicted.total = picker.predict_total(r.ocr_text)
+                predicted.total = picker.predict_total(text)
             info = {"seconds": time.perf_counter() - start, "error": None, "cached": False}
 
         if info["error"]:
@@ -82,7 +92,8 @@ def main():
             print("rerun the same command later and it will continue where it stopped.")
             break
 
-    out = Path(f"results/{args.extractor}.csv")
+    suffix = "_ocr" if args.text == "ocr" and args.extractor != "gemini" else ""
+    out = Path(f"results/{args.extractor}{suffix}.csv")
     out.parent.mkdir(parents=True, exist_ok=True)
     with open(out, "w", newline="") as f:
         writer = csv.DictWriter(f, fieldnames=rows[0].keys())
