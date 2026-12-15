@@ -33,3 +33,8 @@ def test_suggest_category():
     assert suggest_category("STARBUCKS COFFEE") == "Food"
     assert suggest_category("APOLLO PHARMACY") == "Health"
     assert suggest_category("RANDOM 123") == "Other"
+
+
+def test_indian_utility_bills_are_utilities():
+    assert suggest_category("TSSPDCL ELECTRICITY BILL") == "Utilities"
+    assert suggest_category("Airtel Broadband") == "Utilities"
