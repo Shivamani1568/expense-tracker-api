@@ -8,14 +8,20 @@ Endpoints:
     GET    /expenses/<id>     — single expense
     DELETE /expenses/<id>     — delete an expense
     GET    /categories        — list all categories
+    POST   /receipts/extract  — read a receipt photo, return a DRAFT expense (not saved)
     GET    /                  — serve the frontend
 """
 
 import os
+import tempfile
+from pathlib import Path
+
 from flask import Flask, request, jsonify, send_file
 from db import get_connection, init_db
 
 app = Flask(__name__)
+app.config["MAX_CONTENT_LENGTH"] = 5 * 1024 * 1024      # reject uploads over 5 MB
+ALLOWED_IMAGE_TYPES = {".jpg", ".jpeg", ".png"}
 
 
 # ---------------------------------------------------------------------------
@@ -223,6 +229,48 @@ def delete_expense(expense_id):
     conn.commit()
     conn.close()
     return jsonify({"message": f"Expense {expense_id} deleted"}), 200
+
+
+# ===========================================================================
+#  RECEIPT SCAN (draft only — the user reviews it and saves via POST /expenses)
+# ===========================================================================
+def get_receipt_reader():
+    """Created on first use (loading OCR takes a few seconds). Tests can put a
+    fake reader in app.config["RECEIPT_READER"]."""
+    if "RECEIPT_READER" not in app.config:
+        from receipts.pipeline import ReceiptReader
+        app.config["RECEIPT_READER"] = ReceiptReader()
+    return app.config["RECEIPT_READER"]
+
+
+@app.route("/receipts/extract", methods=["POST"])
+def extract_receipt():
+    upload = request.files.get("image")
+    if upload is None or not upload.filename:
+        return jsonify({"error": "Send the photo as form field 'image'"}), 400
+    suffix = Path(upload.filename).suffix.lower()
+    if suffix not in ALLOWED_IMAGE_TYPES:
+        return jsonify({"error": "Only .jpg, .jpeg or .png images are supported"}), 400
+
+    # Save to a temporary file, read it, and always delete it afterwards:
+    # receipt photos are personal data, so we don't keep them.
+    tmp = tempfile.NamedTemporaryFile(suffix=suffix, delete=False)
+    try:
+        upload.save(tmp.name)
+        tmp.close()
+        draft = get_receipt_reader().extract(tmp.name)
+    except Exception as e:
+        app.logger.exception("receipt extraction failed")
+        return jsonify({"error": "Could not read this receipt", "details": [str(e)[:200]]}), 422
+    finally:
+        tmp.close()
+        os.remove(tmp.name)
+    return jsonify(draft), 200
+
+
+@app.errorhandler(413)
+def too_large(_error):
+    return jsonify({"error": "Image too large (max 5 MB)"}), 413
 
 
 # ===========================================================================
