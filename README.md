@@ -2,6 +2,8 @@
 
 A full-stack personal expense tracker that lets you log expenses, categorize them, filter by category or date, and see spending summaries with visual charts — all from a clean, dark-themed UI.
 
+**New: Scan a receipt.** Upload a receipt photo and the app fills in a *draft* expense (amount, date, shop, category) using local OCR plus a small model I trained, with no paid API. You check it and press Save. See [Receipt scanning](#receipt-scanning-receipt-to-expense) for how it works and how accurate it is.
+
 ![tests](https://github.com/Shivamani1568/expense-tracker-api/actions/workflows/tests.yml/badge.svg)
 
 **Live Demo:** [https://expense-tracker-d3ms.onrender.com](https://expense-tracker-d3ms.onrender.com)
@@ -22,6 +24,7 @@ A full-stack personal expense tracker that lets you log expenses, categorize the
 - **Toast Notifications** — instant feedback when adding or deleting expenses
 - **Responsive Design** — works on desktop and mobile
 - **Input Validation** — prevents invalid data (negative amounts, missing fields)
+- **Scan a Receipt** — photo → draft expense, reviewed by you before saving (runs offline)
 
 ---
 
@@ -48,6 +51,7 @@ A full-stack personal expense tracker that lets you log expenses, categorize the
 | `GET`    | `/expenses/<id>`      | Get a single expense                 |
 | `DELETE` | `/expenses/<id>`      | Delete an expense                    |
 | `GET`    | `/expenses/summary`   | Get spending totals by category      |
+| `POST`   | `/receipts/extract`   | Read a receipt photo → draft expense (not saved) |
 
 ### Query Parameters for Filtering
 
@@ -140,11 +144,64 @@ pip install -r requirements-dev.txt
 pytest -v
 ```
 
-19 pytest tests cover every endpoint, input validation, category and date filters, 404s, and the summary totals. They use Flask's test client and a fresh temporary SQLite file per test, so no server needs to be running and your local `expenses.db` is never touched.
+61 pytest tests cover every API endpoint (validation, filters, 404s, summary totals, receipt upload limits) and the receipt pipeline (date and amount parsing, scoring, the regex baseline, the trained model, OCR, and the Gemini client with a fake API). They use Flask's test client and a fresh temporary SQLite file per test, so no server needs to be running and your local `expenses.db` is never touched.
 
 Writing these tests uncovered a bug: `/expenses/summary` filtered `by_category` by date but computed `grand_total` and `total_count` over all expenses. It is fixed, and `test_summary_grand_total_respects_date_filter` guards against it coming back.
 
 GitHub Actions runs the suite on every push and pull request (Python 3.12 and 3.13).
+
+---
+
+## Receipt Scanning (Receipt-to-Expense)
+
+### How it works
+
+```
+photo ──► local OCR (RapidOCR, CPU) ──► text ──► regex rules ─────────► shop name, date
+                                              ├─► my trained model ───► total amount
+                                              └─► keyword rules ──────► suggested category
+                                                         │
+                                                         ▼
+                                   draft shown in the form → user checks → Add Expense
+```
+
+- **No paid API and no quota.** OCR models ship inside the `rapidocr` pip package and run on the CPU.
+- **Own model for the total:** every amount on the receipt is a candidate. 19 simple features (is "TOTAL" nearby? "CASH"/"CHANGE"? biggest amount? position?) feed a scikit-learn logistic regression that picks the real total. Trained on 570 SROIE receipts (050–625).
+- **Human in the loop:** `/receipts/extract` never writes to the database. Uploads are jpg/png ≤ 5 MB and are deleted right after reading.
+
+### Evaluation
+
+Test set: the first 50 receipts of the public [SROIE](https://github.com/zzzDavid/ICDAR-2019-SROIE) dataset (scanned Malaysian shop receipts). 2 are skipped because their answers can't be parsed, leaving **48**. They were never used for training.
+
+| Extractor | Text source | Merchant | Date | Total |
+|---|---|---|---|---|
+| Regex baseline | dataset's clean transcripts | 83.3% | 100% | 56.2% |
+| Regex + **my model** | dataset's clean transcripts | 83.3% | 100% | 70.8% |
+| Regex baseline | **our own OCR of the photo** | 79.2% | 97.9% | 60.4% |
+| Regex + **my model** (what the app uses) | **our own OCR of the photo** | 79.2% | 97.9% | **68.8%** |
+| Gemini `gemini-4-hydrogen` (photo → JSON) | photo | 16/16 | 16/16 | 16/16 |
+
+- Scoring: merchant = fuzzy match ≥ 0.8 after lower-casing and removing punctuation, date = exact, total = within 0.01.
+- Speed: OCR takes about 1–2 s per photo on a laptop CPU, and the model under 1 ms.
+- **Gemini:** the free tier hit quota (429) and overload (503) errors, so only 16 of 48 receipts were answered. All 16 were correct, but 16 is a small sample, and SROIE has been public since 2019, so it may be in Gemini's training data. Gemini is kept as optional code (`receipts/gemini_extractor.py`, with retries, a 60 s timeout and a cache). The app doesn't use it.
+
+Reproduce:
+
+```bash
+pip install -r requirements-dev.txt
+python scripts/download_sroie.py --count 50              # test images + answers
+python scripts/download_sroie.py --count 626 --no-images # training text + answers
+python scripts/train_total_model.py
+python scripts/evaluate.py --extractor regex --text ocr
+python scripts/evaluate.py --extractor model --text ocr
+```
+
+### Known limitations
+
+- About 1 in 3 totals is still wrong. Common mistakes are picking the pre-tax amount or the cash handed over. That's why every draft is reviewed before saving.
+- The test receipts are Malaysian (RM, day-first dates). Indian receipts and bills have only been tried by hand, not measured.
+- Categories come from a short keyword list, not a model.
+- Scanning needs Python 3.12+, and the app's memory use peaked at about 490 MB while scanning 3 receipts (measured on Linux). That's close to the limit of small free hosting plans such as Render's free tier, so scanning is tested locally and may not work on the live demo.
 
 ---
 
@@ -178,13 +235,14 @@ expense-tracker-api/
 ├── app.py              ← Flask server with all API routes + frontend serving
 ├── db.py               ← SQLite database setup, connection helper, seed data
 ├── index.html          ← Frontend UI (dark theme, charts, filters)
-├── tests/
-│   ├── conftest.py     ← pytest fixtures (temp database, test client)
-│   └── test_api.py     ← API test suite (pytest)
+├── receipts/           ← Receipt-to-Expense: OCR, parsing, regex, trained model, scoring
+├── scripts/            ← download SROIE, train the model, evaluate extractors
+├── models/             ← trained total-picker (scikit-learn, ~1 KB)
+├── tests/              ← pytest suite (API, receipts, scoring, model, OCR)
 ├── .github/workflows/
 │   └── tests.yml       ← CI: runs pytest on every push / PR
 ├── pytest.ini          ← pytest configuration
-├── requirements.txt    ← Python dependencies (Flask, Gunicorn)
+├── requirements.txt    ← Python dependencies
 ├── requirements-dev.txt← Test dependencies (pytest)
 ├── .gitignore          ← Excludes venv, __pycache__, .db files
 └── README.md           ← This file
@@ -202,6 +260,9 @@ expense-tracker-api/
 - Input validation and error handling
 - Deploying a full-stack app to Render
 - Writing automated API tests
+- Measuring before building: a regex baseline and a scoring harness came before any model
+- Training a small classifier on a real dataset with a held-out test set
+- Working around an unreliable free LLM API (retries, timeouts, caching), then choosing a local approach
 
 ---
 
