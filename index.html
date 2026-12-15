@@ -223,6 +223,18 @@
 
   .btn-primary:active { transform: translateY(0); }
 
+  /* Receipt scan */
+  .scan-box { margin-bottom: 18px; }
+  .btn-scan {
+    width: 100%;
+    background: var(--surface2);
+    color: var(--text);
+    border: 1px dashed var(--accent);
+  }
+  .btn-scan:hover { background: var(--accent-glow); }
+  .scan-status { margin-top: 8px; font-size: 0.8rem; color: var(--text-dim); }
+  .form-group .from-receipt { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-glow); }
+
   .btn-delete {
     background: transparent;
     color: var(--red);
@@ -456,6 +468,13 @@
         <span class="icon" style="background: var(--accent-glow); color: var(--accent);">+</span>
         Add Expense
       </h2>
+      <div class="scan-box">
+        <label for="receiptFile" class="btn btn-scan">📷 Scan a receipt</label>
+        <input type="file" id="receiptFile" accept="image/jpeg,image/png" hidden>
+        <div class="scan-status" id="scanStatus">
+          Optional: fill the form from a photo. Nothing is saved until you press Add Expense.
+        </div>
+      </div>
       <form id="expenseForm">
         <div class="form-group">
           <label>Amount (₹)</label>
@@ -674,6 +693,7 @@
       if (res.ok) {
         showToast(`Added ₹${body.amount} for ${body.category}`);
         document.getElementById('expenseForm').reset();
+        document.querySelectorAll('.from-receipt').forEach(el => el.classList.remove('from-receipt'));
         document.getElementById('date').value = new Date().toISOString().split('T')[0];
         loadExpenses();
         loadSummary();
@@ -683,6 +703,37 @@
       }
     } catch (e) {
       showToast('Failed to add expense', true);
+    }
+  });
+
+  // --- Receipt scan: photo -> draft -> fill the form (user still checks and saves)
+  document.getElementById('receiptFile').addEventListener('change', async (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    const status = document.getElementById('scanStatus');
+    status.textContent = 'Reading receipt... (first scan can take ~10 s)';
+    const form = new FormData();
+    form.append('image', file);
+    try {
+      const res = await fetch(`${API}/receipts/extract`, { method: 'POST', body: form });
+      const draft = await res.json();
+      if (!res.ok) throw new Error(draft.error || 'Scan failed');
+      const fill = (id, value) => {
+        if (value === null || value === undefined || value === '') return;
+        const el = document.getElementById(id);
+        el.value = value;
+        el.classList.add('from-receipt');
+      };
+      fill('amount', draft.amount);
+      fill('date', draft.date);
+      fill('description', draft.description);
+      fill('category', draft.category);
+      const missing = draft.needs_review.length ? ` Could not read: ${draft.needs_review.join(', ')}.` : '';
+      status.textContent = `Filled from receipt (highlighted). Please check every field, then press Add Expense.${missing}`;
+    } catch (err) {
+      status.textContent = `Could not read that receipt: ${err.message}. You can still type it in.`;
+    } finally {
+      e.target.value = '';      // allow scanning the same file again
     }
   });
 
