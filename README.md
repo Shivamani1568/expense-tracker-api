@@ -61,7 +61,7 @@ A full-stack personal expense tracker that lets you log expenses, categorize the
 
 ### Prerequisites
 
-- Python 3.10 or higher
+- Python 3.12 or higher (scikit-learn 1.10 needs 3.12+)
 - pip (Python package manager)
 
 ### Step-by-Step Setup
@@ -144,7 +144,7 @@ pytest -v
 
 Writing these tests uncovered a bug: `/expenses/summary` filtered `by_category` by date but computed `grand_total` and `total_count` over all expenses. It is fixed, and `test_summary_grand_total_respects_date_filter` guards against it coming back.
 
-GitHub Actions runs the suite on every push and pull request (Python 3.10 and 3.13).
+GitHub Actions runs the suite on every push and pull request (Python 3.12 and 3.13).
 
 ---
 
