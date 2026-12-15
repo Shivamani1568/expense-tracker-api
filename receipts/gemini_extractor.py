@@ -28,7 +28,12 @@ class GeminiExtractor:
         self.model = model or os.environ.get("GEMINI_MODEL", "gemini-4-hydrogen")
         if client is None:
             from google import genai
-            client = genai.Client(api_key=os.environ["GEMINI_API_KEY"])
+            from google.genai import types
+            client = genai.Client(
+                api_key=os.environ["GEMINI_API_KEY"],
+                # Give up on any single request after 60 s instead of hanging forever.
+                http_options=types.HttpOptions(timeout=60_000),   # milliseconds
+            )
         self.client = client
         self.cache_dir = Path(cache_dir)
         self.max_retries = max_retries
@@ -42,9 +47,12 @@ class GeminiExtractor:
                 return self._call_api(image_path)
             except Exception as e:
                 code = getattr(e, "code", None)
-                if code not in self.RETRY_CODES or attempt == self.max_retries:
+                timed_out = "Timeout" in type(e).__name__
+                if (code not in self.RETRY_CODES and not timed_out) or attempt == self.max_retries:
                     raise
-                self.sleep(self.retry_wait * 2 ** attempt)
+                wait = self.retry_wait * 2 ** attempt
+                print(f"    {code or 'timeout'} from Gemini, retrying in {wait:.0f}s...")
+                self.sleep(wait)
 
     def _call_api(self, image_path):
         from google.genai import types

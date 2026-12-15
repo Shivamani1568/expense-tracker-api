@@ -92,3 +92,16 @@ def test_rate_limit_gives_up_after_max_retries(tmp_path):
     _, info = extractor.extract(make_image(tmp_path))
     assert client.models.calls == 4       # 1 try + 3 retries
     assert info["code"] == 429
+
+
+class ReadTimeout(Exception):
+    pass
+
+
+def test_timeout_is_retried(tmp_path):
+    client = FakeClient(reply='{"merchant": "A", "date": null, "total": 2.0}',
+                        error=ReadTimeout("took too long"), fail_times=1)
+    extractor = GeminiExtractor(model="fake", client=client, cache_dir=tmp_path / "cache",
+                                sleep=lambda s: None)
+    fields, info = extractor.extract(make_image(tmp_path))
+    assert fields.total == 2.0 and client.models.calls == 2
