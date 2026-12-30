@@ -6,3 +6,4 @@ expenses.db
 .pytest_cache/
 data/
 results/
+demo.db

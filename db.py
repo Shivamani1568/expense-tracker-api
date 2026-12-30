@@ -1,8 +1,11 @@
 import sqlite3
 import os
 
-# Use /tmp on Render (writable), or local directory for development
-if os.environ.get("RENDER"):
+# EXPENSES_DB lets scripts use a different file (e.g. demo.db with sample data).
+# Otherwise: /tmp on Render (writable), or the local directory for development.
+if os.environ.get("EXPENSES_DB"):
+    DB_PATH = os.environ["EXPENSES_DB"]
+elif os.environ.get("RENDER"):
     DB_PATH = "/tmp/expenses.db"
 else:
     DB_PATH = os.path.join(os.path.dirname(__file__), "expenses.db")
