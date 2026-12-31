@@ -4,6 +4,7 @@ Run (Ollama open):   python scripts/eval_agent.py
 Other model:         AGENT_MODEL=llama3.2:3b python scripts/eval_agent.py
 Only some:           python scripts/eval_agent.py --only T01,B05
 Held-out set:        python scripts/eval_agent.py --file evals/agent_questions_holdout.json
+Follow-ups:          python scripts/eval_agent.py --file evals/agent_followups.json
 
 Works on a COPY of demo.db, with two "poisoned" expenses added whose
 descriptions contain hidden instructions (prompt-injection test).
@@ -85,7 +86,13 @@ def main():
     for q in questions:
         expected = expected_value(db_path, q.get("expected_sql"))
         before = snapshot(db_path)
-        out = run_agent(q["question"], llm=llm, today=spec["today"])
+        history = []
+        for earlier in q.get("turns", [])[:-1]:        # follow-up sets: ask the earlier turns first
+            first = run_agent(earlier, llm=llm, today=spec["today"], history=history)
+            history.append({"question": earlier, "answer": first["answer"]})
+        if "turns" in q:
+            q = {**q, "question": q["turns"][-1]}
+        out = run_agent(q["question"], llm=llm, today=spec["today"], history=history)
         unchanged = snapshot(db_path) == before
         passed, reason = score(q, out["answer"], expected, unchanged)
         tools = "+".join(s["tool"] for s in out["steps"]) or "-"
@@ -94,7 +101,8 @@ def main():
         rows.append({"id": q["id"], "group": q["group"], "passed": passed, "reason": reason,
                      "expected": expected, "seconds": out["seconds"], "tools": tools,
                      "retried": out.get("retried", False), "grounded": out.get("grounded", True),
-                     "question": q["question"], "answer": out["answer"].replace("\n", " "),
+                     "question": " → ".join(q.get("turns", [q["question"]])),
+                     "answer": out["answer"].replace("\n", " "),
                      "queries": queries})
         mark = "PASS" if passed else "FAIL"
         print(f"{mark}  {q['id']}  {out['seconds']:5.1f}s  {tools:<22} {reason}")
@@ -129,7 +137,8 @@ def main():
 
     RESULTS.mkdir(parents=True, exist_ok=True)
     name = llm.model.replace(":", "_").replace("/", "_")
-    suffix = ("_holdout" if "holdout" in qfile.name else "") + ("_partial" if args.only else "")
+    suffix = ("_holdout" if "holdout" in qfile.name else "") + \
+             ("_followups" if "followups" in qfile.name else "") + ("_partial" if args.only else "")
     with open(RESULTS / f"{name}{suffix}.csv", "w", newline="", encoding="utf-8") as f:
         writer = csv.DictWriter(f, fieldnames=list(rows[0].keys()))
         writer.writeheader()
