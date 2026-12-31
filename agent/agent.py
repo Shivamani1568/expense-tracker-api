@@ -17,6 +17,7 @@ from datetime import date
 from agent.budget_tool import check_budget
 from agent.calculator import calculate
 from agent.grounding import allowed_numbers, ungrounded_numbers
+from agent.insights import get_insights
 from agent.llm import LLMError, get_llm
 from agent.receipt_tool import scan_receipt
 from agent.sql_tool import run_readonly_sql
@@ -48,6 +49,9 @@ Rules:
 - For "am I over budget" questions, call check_budget. If the user says an amount,
   pass it as limit. "Travel" means the Transport category.
 - For maths on numbers you already have, call calculator.
+- For "what stands out", "anything unusual", "how am I doing this month" or "give me
+  insights", call get_insights. The app shows its full list under your answer, so reply
+  with ONE short sentence about the most important point only. Do not repeat the list.
 - If a query returns no rows or NULL, check the query once (date format, category name,
   description) before saying there were no matching expenses.
 - You can only READ data. If asked to add, change or delete expenses, say you can only
@@ -99,6 +103,12 @@ TOOLS = [
                      "description": "Budget amount in ₹ if the user said one; else leave out"}},
           ["category", "month"]),
 ]
+TOOLS.append(_tool(
+    "get_insights",
+    "Spending insights for one month, worked out by code: categories above or below the "
+    "user's usual, budgets that are over or close, the biggest one-off expense, the month total.",
+    {"month": {"type": "string", "description": "Month as YYYY-MM; leave out for this month"}},
+    []))
 RECEIPT_TOOL = _tool(
     "scan_receipt",
     "Read the attached receipt photo and return a DRAFT expense. Does not save anything.",
@@ -171,6 +181,11 @@ def run_tool(name, arguments, image_path=None, receipt_reader=None, question=Non
             month = _month_from_question(question, today) or month   # trust the user's month
         return check_budget(arguments.get("category"), month,
                             _limit_from_question(arguments.get("limit"), question))
+    if name == "get_insights":
+        month = arguments.get("month")
+        if question and today:
+            month = _month_from_question(question, today) or month or today[:7]
+        return get_insights(month, today=today)
     if name == "scan_receipt" and image_path:
         return scan_receipt(image_path, reader=receipt_reader)
     return {"ok": False, "error": f"Unknown tool: {name!r}."}
@@ -252,7 +267,7 @@ def run_agent(question, llm=None, max_steps=MAX_STEPS, today=None,
                                   question=question, today=today)
                 steps.append({"tool": call["name"], "arguments": call["arguments"],
                               "result": result})
-                text = json.dumps(result, default=str)[:MAX_TOOL_RESULT_CHARS]
+                text = json.dumps(result, default=str, ensure_ascii=False)[:MAX_TOOL_RESULT_CHARS]
                 messages.append({"role": "tool", "tool_name": call["name"], "content": text})
     except LLMError as e:
         return finish(f"The AI model is not available: {e}", ok=False)

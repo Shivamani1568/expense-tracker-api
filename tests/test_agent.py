@@ -54,7 +54,7 @@ def test_tools_are_offered(client):
     fake = FakeLLM([answer("ok")])
     run_agent("hi", llm=fake)
     names = [t["function"]["name"] for t in fake.received[0]["tools"]]
-    assert names == ["run_sql", "calculator", "check_budget"]
+    assert names == ["run_sql", "calculator", "check_budget", "get_insights"]
 
 
 def test_blocked_sql_is_reported_and_data_safe(client, add_expense):

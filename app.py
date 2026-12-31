@@ -11,6 +11,7 @@ Endpoints:
     GET    /budgets           — monthly budget per category
     POST   /budgets           — set a monthly budget {category, monthly_limit}
     POST   /chat              — ask the AI agent {question} (+ optional image)
+    GET    /insights?month=   — spending insights for a month (worked out by code)
     POST   /receipts/extract  — read a receipt photo, return a DRAFT expense (not saved)
     GET    /                  — serve the frontend
 """
@@ -359,8 +360,18 @@ def chat():
                     out["seconds"], [s["tool"] for s in steps], out["ok"])
     budget = next((s["result"] for s in reversed(out["steps"])
                    if s["tool"] == "check_budget" and s["result"].get("ok")), None)
+    insights = next((s["result"]["insights"] for s in reversed(out["steps"])
+                     if s["tool"] == "get_insights" and s["result"].get("ok")), None)
     return jsonify({"answer": out["answer"], "steps": steps, "seconds": out["seconds"],
-                    "draft": out["draft"], "budget": budget, "ok": out["ok"]}), 200
+                    "draft": out["draft"], "budget": budget, "insights": insights,
+                    "ok": out["ok"]}), 200
+
+
+@app.route("/insights", methods=["GET"])
+def insights_api():
+    from agent.insights import get_insights
+    result = get_insights(request.args.get("month"))
+    return jsonify(result), (200 if result["ok"] else 400)
 
 
 @app.errorhandler(413)

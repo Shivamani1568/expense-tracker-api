@@ -23,7 +23,7 @@ def allowed_numbers(question, steps, today, history=None):
         allowed += numbers_in(turn.get("answer", ""))
     for s in steps:
         if s["result"].get("ok"):
-            allowed += numbers_in(json.dumps(s["result"], default=str))
+            allowed += numbers_in(json.dumps(s["result"], default=str, ensure_ascii=False))
     allowed += [abs(a) for a in allowed]
     return allowed
 
