@@ -8,6 +8,8 @@ Endpoints:
     GET    /expenses/<id>     — single expense
     DELETE /expenses/<id>     — delete an expense
     GET    /categories        — list all categories
+    GET    /budgets           — monthly budget per category
+    POST   /budgets           — set a monthly budget {category, monthly_limit}
     POST   /receipts/extract  — read a receipt photo, return a DRAFT expense (not saved)
     GET    /                  — serve the frontend
 """
@@ -229,6 +231,36 @@ def delete_expense(expense_id):
     conn.commit()
     conn.close()
     return jsonify({"message": f"Expense {expense_id} deleted"}), 200
+
+
+# ===========================================================================
+#  BUDGETS (one monthly limit per category)
+# ===========================================================================
+@app.route("/budgets", methods=["GET", "POST"])
+def handle_budgets():
+    conn = get_connection()
+    try:
+        if request.method == "GET":
+            rows = conn.execute(
+                "SELECT c.name AS category, b.monthly_limit FROM budgets b "
+                "JOIN categories c ON c.id = b.category_id ORDER BY c.name").fetchall()
+            return jsonify([row_to_dict(r) for r in rows])
+
+        data = request.get_json(silent=True) or {}
+        category, limit = data.get("category"), data.get("monthly_limit")
+        if not isinstance(limit, (int, float)) or isinstance(limit, bool) or limit <= 0:
+            return jsonify({"error": "'monthly_limit' must be a positive number"}), 400
+        cat = conn.execute("SELECT id FROM categories WHERE name = ? COLLATE NOCASE",
+                           (str(category or ""),)).fetchone()
+        if not cat:
+            return jsonify({"error": f"Unknown category: {category!r}"}), 400
+        conn.execute("INSERT INTO budgets (category_id, monthly_limit) VALUES (?, ?) "
+                     "ON CONFLICT(category_id) DO UPDATE SET monthly_limit = excluded.monthly_limit",
+                     (cat["id"], float(limit)))
+        conn.commit()
+        return jsonify({"category": category, "monthly_limit": float(limit)}), 201
+    finally:
+        conn.close()
 
 
 # ===========================================================================
