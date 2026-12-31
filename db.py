@@ -38,6 +38,11 @@ def init_db():
         );
         CREATE INDEX IF NOT EXISTS idx_expenses_date ON expenses(date);
         CREATE INDEX IF NOT EXISTS idx_expenses_category ON expenses(category_id);
+        CREATE TABLE IF NOT EXISTS budgets (
+            category_id   INTEGER PRIMARY KEY,
+            monthly_limit REAL    NOT NULL CHECK (monthly_limit > 0),
+            FOREIGN KEY (category_id) REFERENCES categories(id)
+        );
     """)
     default_categories = [
         "Food", "Transport", "Housing", "Utilities",

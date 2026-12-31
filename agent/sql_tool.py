@@ -5,14 +5,14 @@ Four locks, so even a bad or tricked query cannot change your data:
 
   Lock 1  Only ONE statement, and it must start with SELECT or WITH.
   Lock 2  The database file is opened in read-only mode (SQLite itself refuses writes).
-  Lock 3  An "authorizer" lets the query read only the expenses and categories tables.
+  Lock 3  An "authorizer" lets the query read only the expenses, categories and budgets tables.
   Lock 4  Limits: at most 50 rows back, and long-running queries are stopped.
 """
 import sqlite3
 
 import db
 
-ALLOWED_TABLES = {"expenses", "categories"}
+ALLOWED_TABLES = {"expenses", "categories", "budgets"}
 MAX_ROWS = 50
 MAX_STEPS = 200_000          # SQLite work units before we stop a runaway query
 

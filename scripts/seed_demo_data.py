@@ -30,6 +30,7 @@ PLAN = [
     ("Education", "Online course", 499, 1999, 1),
 ]
 MONTHS = ["2026-09", "2026-10", "2026-11", "2026-12"]
+BUDGETS = {"Food": 6000, "Transport": 1500, "Shopping": 3000, "Entertainment": 500}
 
 
 def main():
@@ -51,10 +52,14 @@ def main():
                     (amount, cat_ids[cat], desc, f"{month}-{day:02d}"),
                 )
                 count += 1
+    for cat, limit in BUDGETS.items():
+        conn.execute("INSERT INTO budgets (category_id, monthly_limit) VALUES (?, ?)",
+                     (cat_ids[cat], limit))
     conn.commit()
     total = conn.execute("SELECT SUM(amount) FROM expenses").fetchone()[0]
     conn.close()
-    print(f"Created {DEMO_PATH.name}: {count} fake expenses, total ₹{total:,.0f}")
+    print(f"Created {DEMO_PATH.name}: {count} fake expenses, total ₹{total:,.0f}, "
+          f"{len(BUDGETS)} budgets")
 
 
 if __name__ == "__main__":
