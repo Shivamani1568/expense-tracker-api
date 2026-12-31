@@ -7,3 +7,4 @@ expenses.db
 data/
 results/
 demo.db
+!evals/results/
