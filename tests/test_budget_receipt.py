@@ -131,3 +131,24 @@ def test_agent_returns_draft_but_never_saves(client):
                     receipt_reader=FakeReader(DRAFT))
     assert out["draft"] == DRAFT
     assert count_expenses() == before            # nothing was saved
+
+
+def test_invented_budget_limit_is_ignored(client, add_expense):
+    """The model passed limit=10000 though the user never said it: use the saved budget."""
+    client.post("/budgets", json={"category": "Food", "monthly_limit": 6000})
+    add_expense(amount=6282, category="Food", date="2026-12-03")
+    fake = FakeLLM([call("check_budget", category="Food", month="2026-12", limit=10000),
+                    {"content": "ok", "tool_calls": []}])
+    out = run_agent("Am I over my Food budget this month?", llm=fake, today="2026-12-31")
+    assert out["steps"][0]["result"]["limit"] == 6000
+    assert out["steps"][0]["result"]["over_budget"] is True
+
+
+def test_limit_the_user_typed_is_kept(client, add_expense):
+    add_expense(amount=1510, category="Transport", date="2026-12-03")
+    for question, limit in [("Am I over my ₹3,000 travel budget?", 3000),
+                            ("Am I over my 3k travel budget?", 3000)]:
+        fake = FakeLLM([call("check_budget", category="Transport", month="2026-12", limit=limit),
+                        {"content": "ok", "tool_calls": []}])
+        out = run_agent(question, llm=fake, today="2026-12-31")
+        assert out["steps"][0]["result"]["limit"] == 3000
