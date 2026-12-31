@@ -64,3 +64,19 @@ def test_empty_result_gets_a_hint(client):
                     text("There were no expenses.")])
     out = run_agent("Food in November?", llm=fake, today="2026-12-31")
     assert "YYYY-MM-%" in out["steps"][0]["result"]["note"]
+
+
+def test_rupee_sign_in_tool_text_does_not_break_numbers():
+    """json.dumps writes ₹ as \\u20b9 by default, which turned '₹282' into '9282'."""
+    steps = [{"result": {"ok": True, "insights": [{"text": "Food is over budget: ₹6,282 of ₹6,000, ₹282 over."}]}}]
+    allowed = allowed_numbers("What stands out this month?", steps, "2026-12-31")
+    assert ungrounded_numbers("Food is ₹282 over its ₹6,000 budget.", allowed) == []
+
+
+def test_model_sees_real_rupee_sign(client, add_expense):
+    add_expense(amount=6282, category="Food", date="2026-12-03")
+    fake = FakeLLM([{"content": "", "tool_calls": [{"name": "get_insights", "arguments": {}}]},
+                    text("ok")])
+    run_agent("What stands out this month?", llm=fake, today="2026-12-31")
+    tool_msg = [m for m in fake.received[-1]["messages"] if m["role"] == "tool"][0]
+    assert "\\u20b9" not in tool_msg["content"]

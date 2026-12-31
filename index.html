@@ -499,6 +499,15 @@
   .photo-chip.show { display: flex; }
   .photo-chip button { border: 0; background: none; color: var(--coral); cursor: pointer; font-size: 13px; min-height: 32px; }
   .chat-note { font-size: 12px; color: var(--text-dim); margin-top: 10px; }
+  .insight-list { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+  .insight-list li { display: flex; gap: 10px; align-items: flex-start; font-size: 14px; line-height: 1.45;
+    background: #11131a; border: 1px solid var(--border); border-radius: 10px; padding: 9px 12px; }
+  .insight-list li::before { content: ''; flex: 0 0 8px; height: 8px; margin-top: 6px; border-radius: 50%;
+    background: var(--text-dim); }
+  .insight-list li.over_budget::before, .insight-list li.above_usual::before { background: var(--coral); }
+  .insight-list li.near_budget::before, .insight-list li.new_spending::before { background: var(--orange); }
+  .insight-list li.below_usual::before { background: var(--green); }
+  .insight-list li.biggest_one_off::before, .insight-list li.month_total::before { background: var(--purple); }
   .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
   @media (prefers-reduced-motion: reduce) { .msg, .typing span, .ask-ring { animation: none; } }
   /* layout: chart under the form; long expense list scrolls inside its panel */
@@ -594,6 +603,7 @@
           <button type="button" class="chip">Biggest expense this month?</button>
           <button type="button" class="chip">How much did I spend on Food this month?</button>
           <button type="button" class="chip">Am I over my Food budget this month?</button>
+          <button type="button" class="chip">What stands out this month?</button>
         </div>
         <div class="ask-ring">
           <form class="ask-form" id="chatForm">
@@ -931,6 +941,12 @@
       meta.appendChild(el('span', '', `${b.percent_used}% used`));
       bubble.appendChild(bar);
       bubble.appendChild(meta);
+    }
+
+    if (data.insights && data.insights.length) {
+      const list = el('ul', 'insight-list');
+      data.insights.forEach(i => list.appendChild(el('li', i.type, i.text)));
+      bubble.appendChild(list);
     }
 
     if (data.draft) {
