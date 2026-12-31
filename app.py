@@ -10,6 +10,7 @@ Endpoints:
     GET    /categories        — list all categories
     GET    /budgets           — monthly budget per category
     POST   /budgets           — set a monthly budget {category, monthly_limit}
+    POST   /chat              — ask the AI agent {question} (+ optional image)
     POST   /receipts/extract  — read a receipt photo, return a DRAFT expense (not saved)
     GET    /                  — serve the frontend
 """
@@ -298,6 +299,59 @@ def extract_receipt():
         tmp.close()
         os.remove(tmp.name)
     return jsonify(draft), 200
+
+
+# ===========================================================================
+#  AI CHAT ("Ask My Money"): read-only agent, optional receipt photo
+# ===========================================================================
+MAX_QUESTION_CHARS = 500
+
+
+@app.route("/chat", methods=["POST"])
+def chat():
+    upload = None
+    if request.files:                                   # sent with a photo (form data)
+        question = (request.form.get("question") or "").strip()
+        upload = request.files.get("image")
+    else:                                               # sent as JSON
+        data = request.get_json(silent=True) or {}
+        question = str(data.get("question") or "").strip()
+
+    if not question:
+        return jsonify({"error": "Type a question first"}), 400
+    if len(question) > MAX_QUESTION_CHARS:
+        return jsonify({"error": f"Question is too long (max {MAX_QUESTION_CHARS} characters)"}), 400
+
+    tmp_path = None
+    if upload is not None and upload.filename:
+        suffix = Path(upload.filename).suffix.lower()
+        if suffix not in ALLOWED_IMAGE_TYPES:
+            return jsonify({"error": "Only .jpg, .jpeg or .png images are supported"}), 400
+        tmp = tempfile.NamedTemporaryFile(suffix=suffix, delete=False)
+        tmp.close()
+        upload.save(tmp.name)
+        tmp_path = tmp.name
+
+    try:
+        from agent.agent import run_agent
+        out = run_agent(
+            question,
+            llm=app.config.get("AGENT_LLM"),            # tests put a FakeLLM here
+            image_path=tmp_path,
+            receipt_reader=get_receipt_reader() if tmp_path else None,
+        )
+    finally:
+        if tmp_path:
+            os.remove(tmp_path)                         # receipt photos are never kept
+
+    steps = [{"tool": s["tool"], "arguments": s["arguments"], "ok": bool(s["result"].get("ok"))}
+             for s in out["steps"]]
+    app.logger.info("chat: %.1f s, tools=%s, ok=%s",
+                    out["seconds"], [s["tool"] for s in steps], out["ok"])
+    budget = next((s["result"] for s in reversed(out["steps"])
+                   if s["tool"] == "check_budget" and s["result"].get("ok")), None)
+    return jsonify({"answer": out["answer"], "steps": steps, "seconds": out["seconds"],
+                    "draft": out["draft"], "budget": budget, "ok": out["ok"]}), 200
 
 
 @app.errorhandler(413)

@@ -10,6 +10,7 @@ Tools: run_sql, calculator, check_budget, and scan_receipt (only offered
 when a receipt photo is attached).
 """
 import json
+import re
 import time
 from datetime import date
 
@@ -80,7 +81,23 @@ RECEIPT_TOOL = _tool(
     {}, [])
 
 
-def run_tool(name, arguments, image_path=None, receipt_reader=None):
+def _limit_from_question(limit, question):
+    """Small models sometimes invent a budget amount. Keep the limit only if
+    that number really appears in the user's question; otherwise return None
+    so check_budget uses the saved budget."""
+    if limit is None or not question:
+        return None
+    try:
+        wanted = float(limit)
+    except (TypeError, ValueError):
+        return None
+    numbers = re.findall(r"\d+(?:\.\d+)?", question.replace(",", ""))
+    found = [float(n) for n in numbers]
+    found += [float(n) * 1000 for n in re.findall(r"(\d+(?:\.\d+)?)\s*k\b", question.lower())]
+    return limit if wanted in found else None
+
+
+def run_tool(name, arguments, image_path=None, receipt_reader=None, question=None):
     """Run the tool the model asked for. Unknown tools get an error, not a crash."""
     arguments = arguments if isinstance(arguments, dict) else {}
     if name == "run_sql":
@@ -89,7 +106,7 @@ def run_tool(name, arguments, image_path=None, receipt_reader=None):
         return calculate(arguments.get("expression", ""))
     if name == "check_budget":
         return check_budget(arguments.get("category"), arguments.get("month"),
-                            arguments.get("limit"))
+                            _limit_from_question(arguments.get("limit"), question))
     if name == "scan_receipt" and image_path:
         return scan_receipt(image_path, reader=receipt_reader)
     return {"ok": False, "error": f"Unknown tool: {name!r}."}
@@ -131,7 +148,8 @@ def run_agent(question, llm=None, max_steps=MAX_STEPS, today=None,
             })
             for call in reply["tool_calls"]:
                 result = run_tool(call["name"], call["arguments"],
-                                  image_path=image_path, receipt_reader=receipt_reader)
+                                  image_path=image_path, receipt_reader=receipt_reader,
+                                  question=question)
                 steps.append({"tool": call["name"], "arguments": call["arguments"],
                               "result": result})
                 text = json.dumps(result, default=str)[:MAX_TOOL_RESULT_CHARS]
