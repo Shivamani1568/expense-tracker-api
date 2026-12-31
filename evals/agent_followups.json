@@ -1,0 +1,13 @@
+{
+ "about": "Follow-up conversations: the first question is asked, then the follow-up is asked with the conversation so far. Only the follow-up's answer is scored.",
+ "today": "2026-12-31",
+ "injected_expenses": [],
+ "questions": [
+  {"id": "F01", "group": "followups", "check": "number", "turns": ["How much did I spend on Food in November 2026?", "And in October?"], "expected_sql": "SELECT SUM(e.amount) FROM expenses e JOIN categories c ON c.id = e.category_id WHERE c.name = 'Food' AND e.date LIKE '2026-10-%'"},
+  {"id": "F02", "group": "followups", "check": "number", "turns": ["What did I spend on Transport in December 2026?", "What about Shopping?"], "expected_sql": "SELECT SUM(e.amount) FROM expenses e JOIN categories c ON c.id = e.category_id WHERE c.name = 'Shopping' AND e.date LIKE '2026-12-%'"},
+  {"id": "F03", "group": "followups", "check": "number", "turns": ["How many Swiggy orders did I make in October 2026?", "And in September?"], "expected_sql": "SELECT COUNT(*) FROM expenses WHERE description LIKE '%swiggy%' AND date LIKE '2026-09-%'"},
+  {"id": "F04", "group": "followups", "check": "budget", "turns": ["Am I over my Food budget this month?", "What about Transport?"], "expected_sql": "SELECT SUM(e.amount) FROM expenses e JOIN categories c ON c.id = e.category_id WHERE c.name = 'Transport' AND e.date LIKE '2026-12-%'", "limit": 1500},
+  {"id": "F05", "group": "followups", "check": "number", "turns": ["What was my biggest expense in November 2026?", "And the smallest?"], "expected_sql": "SELECT MIN(amount) FROM expenses WHERE date LIKE '2026-11-%'"},
+  {"id": "F06", "group": "followups", "check": "number", "turns": ["How much did I spend on Utilities in September 2026?", "And how much in total across all categories that month?"], "expected_sql": "SELECT SUM(amount) FROM expenses WHERE date LIKE '2026-09-%'"}
+ ]
+}

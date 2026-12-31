@@ -15,9 +15,12 @@ def numbers_in(text):
     return found
 
 
-def allowed_numbers(question, steps, today):
-    """Numbers the answer may use: from the question, today's date and tool results."""
+def allowed_numbers(question, steps, today, history=None):
+    """Numbers the answer may use: from the question, today's date, tool results
+    and the earlier answers in this conversation (they were checked the same way)."""
     allowed = numbers_in(question) + numbers_in(today)
+    for turn in history or []:
+        allowed += numbers_in(turn.get("answer", ""))
     for s in steps:
         if s["result"].get("ok"):
             allowed += numbers_in(json.dumps(s["result"], default=str))

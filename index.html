@@ -881,6 +881,7 @@
   const chatSend = document.getElementById('chatSend');
   const chatPhoto = document.getElementById('chatPhoto');
   let chatBusy = false;
+  let chatHistory = [];          // last few {question, answer} turns, for follow-ups
 
   function el(tag, cls, text) {
     const node = document.createElement(tag);
@@ -996,19 +997,23 @@
       if (photo) {
         const form = new FormData();
         form.append('question', question);
+        form.append('history', JSON.stringify(chatHistory.slice(-4)));
         form.append('image', photo);
         res = await fetch(`${API}/chat`, { method: 'POST', body: form });
       } else {
         res = await fetch(`${API}/chat`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ question }),
+          body: JSON.stringify({ question, history: chatHistory.slice(-4) }),
         });
       }
       const data = await res.json();
       typing.remove();
       if (!res.ok) renderBotMessage({ ok: false, answer: data.error || 'Something went wrong.' });
-      else renderBotMessage(data);
+      else {
+        renderBotMessage(data);
+        if (data.ok !== false) chatHistory.push({ question, answer: data.answer });
+      }
     } catch (err) {
       typing.remove();
       renderBotMessage({ ok: false, answer: 'Could not reach the server. Is app.py running?' });
@@ -1029,6 +1034,7 @@
   chatPhoto.addEventListener('change', () => setPhoto(chatPhoto.files[0]));
   document.getElementById('photoRemove').addEventListener('click', () => setPhoto(null));
   document.getElementById('chatClear').addEventListener('click', () => {
+    chatHistory = [];
     chatLog.replaceChildren(el('div', 'chat-empty', 'Ask a question about your spending, or attach a receipt photo.'));
     chatLog.firstChild.id = 'chatEmpty';
   });

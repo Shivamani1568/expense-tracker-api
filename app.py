@@ -15,6 +15,7 @@ Endpoints:
     GET    /                  — serve the frontend
 """
 
+import json
 import os
 import tempfile
 from pathlib import Path
@@ -313,12 +314,19 @@ def chat():
     if request.files:                                   # sent with a photo (form data)
         question = (request.form.get("question") or "").strip()
         upload = request.files.get("image")
+        try:
+            history = json.loads(request.form.get("history") or "[]")
+        except ValueError:
+            history = []
     else:                                               # sent as JSON
         data = request.get_json(silent=True) or {}
         question = str(data.get("question") or "").strip()
+        history = data.get("history") or []
 
     if not question:
         return jsonify({"error": "Type a question first"}), 400
+    if not isinstance(history, list):
+        return jsonify({"error": "'history' must be a list"}), 400
     if len(question) > MAX_QUESTION_CHARS:
         return jsonify({"error": f"Question is too long (max {MAX_QUESTION_CHARS} characters)"}), 400
 
@@ -339,6 +347,7 @@ def chat():
             llm=app.config.get("AGENT_LLM"),            # tests put a FakeLLM here
             image_path=tmp_path,
             receipt_reader=get_receipt_reader() if tmp_path else None,
+            history=history,
         )
     finally:
         if tmp_path:
