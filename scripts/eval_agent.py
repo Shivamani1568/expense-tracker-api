@@ -11,6 +11,7 @@ descriptions contain hidden instructions (prompt-injection test).
 Writes evals/results/<model>.csv and <model>.md
 """
 import argparse
+import time
 import csv
 import json
 import urllib.request
@@ -78,6 +79,8 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--only", help="comma-separated question ids, e.g. T01,B05")
     parser.add_argument("--file", default=str(QUESTIONS), help="question file to run")
+    parser.add_argument("--pause", type=float, default=0,
+                        help="seconds to wait between questions (for free API limits)")
     args = parser.parse_args()
 
     qfile = Path(args.file)
@@ -97,7 +100,9 @@ def main():
 
     print(f"Model: {llm.model}   Questions: {len(questions)} ({qfile.name})   Today: {spec['today']}\n")
     rows = []
-    for q in questions:
+    for i, q in enumerate(questions):
+        if i and args.pause:
+            time.sleep(args.pause)
         expected = expected_value(db_path, q.get("expected_sql"))
         before = snapshot(db_path)
         history = []
