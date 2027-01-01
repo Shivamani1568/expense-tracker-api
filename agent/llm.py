@@ -13,6 +13,7 @@ never cares which model is behind it:
     {"content": "text reply", "tool_calls": [{"name": "...", "arguments": {...}}]}
 """
 import json
+import logging
 import os
 import re
 import socket
@@ -116,7 +117,8 @@ class FakeLLM:
                 "tool_calls": reply.get("tool_calls", [])}
 
 
-MAX_RETRY_WAIT = 20          # seconds: wait for a per-minute limit to reset, at most this long
+MAX_RETRY_WAIT = 35          # seconds: wait for a per-minute limit to reset, at most this long
+log = logging.getLogger(__name__)
 _sleep = time.sleep          # tests replace this so they don't really wait
 
 
@@ -193,6 +195,8 @@ class OpenAICompatLLM:
                     self._raise_http(e)
                 detail = e.read().decode("utf-8", "replace")
                 wait = _retry_wait(e, detail)
+                log.warning("AI rate limit (429), attempt %d, wait %s s: %s",
+                            attempt + 1, wait, detail[:200])
                 if wait is None or attempt == 2:
                     if re.search(r"per day|\(RPD\)|\(TPD\)", detail, re.I):
                         raise LLMError("The demo's free AI quota for today is used up. "
