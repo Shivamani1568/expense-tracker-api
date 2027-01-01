@@ -13,12 +13,22 @@ Endpoints:
     POST   /chat              — ask the AI agent {question} (+ optional image)
     GET    /insights?month=   — spending insights for a month (worked out by code)
     POST   /receipts/extract  — read a receipt photo, return a DRAFT expense (not saved)
+    GET    /config            — is this the read-only demo? (used by the frontend)
     GET    /                  — serve the frontend
+
+Demo mode (DEMO_MODE=1, used for the public live link):
+    read-only (no adding, deleting or budget changes), receipt scanning off,
+    "today" fixed at DEMO_TODAY (default 2026-12-31) so the sample data makes sense,
+    saved answers for repeated questions, and a per-visitor limit of
+    DEMO_QUESTIONS_PER_HOUR (default 10) AI questions per hour.
 """
 
 import json
 import os
 import tempfile
+import threading
+import time
+from collections import deque
 from pathlib import Path
 
 from flask import Flask, request, jsonify, send_file
@@ -27,6 +37,15 @@ from db import get_connection, init_db
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 5 * 1024 * 1024      # reject uploads over 5 MB
 ALLOWED_IMAGE_TYPES = {".jpg", ".jpeg", ".png"}
+
+
+def _env_flag(name):
+    return os.environ.get(name, "").strip().lower() in ("1", "true", "yes")
+
+
+app.config["DEMO_MODE"] = _env_flag("DEMO_MODE")
+app.config["DEMO_TODAY"] = os.environ.get("DEMO_TODAY", "2026-12-31")
+app.config["DEMO_QUESTIONS_PER_HOUR"] = int(os.environ.get("DEMO_QUESTIONS_PER_HOUR", "10"))
 
 
 # ---------------------------------------------------------------------------
@@ -46,6 +65,86 @@ def add_cors_headers(response):
 @app.route("/")
 def serve_frontend():
     return send_file("index.html")
+
+
+# ---------------------------------------------------------------------------
+# Demo mode (public live link)
+# ---------------------------------------------------------------------------
+DEMO_READ_ONLY_MSG = ("This is a read-only demo with sample data, so adding, deleting and "
+                      "changing are turned off. Run the app on your own computer to try them "
+                      "(see the README).")
+DEMO_SCAN_OFF_MSG = ("Receipt scanning is turned off in the live demo (it needs more memory "
+                     "than the free server has). Run the app on your own computer to try it.")
+MAX_SAVED_ANSWERS = 200
+
+
+def _demo():
+    return bool(app.config.get("DEMO_MODE"))
+
+
+def _today():
+    """The date the agent and insights should treat as today (None = the real date)."""
+    return app.config["DEMO_TODAY"] if _demo() else None
+
+
+def _visitor():
+    # Render puts the visitor's address first in X-Forwarded-For. A visitor could fake
+    # this header, so the limit is a soft guard; Groq's free quota is the hard limit
+    # (and it returns an error, never a bill).
+    forwarded = request.headers.get("X-Forwarded-For", "")
+    return forwarded.split(",")[0].strip() or request.remote_addr or "unknown"
+
+
+class RateLimiter:
+    """At most `limit` hits per `window` seconds for each visitor (kept in memory)."""
+
+    def __init__(self):
+        self.hits = {}
+        self.lock = threading.Lock()
+
+    def allow(self, key, limit, window=3600, now=None):
+        now = time.time() if now is None else now
+        with self.lock:
+            q = self.hits.setdefault(key, deque())
+            while q and now - q[0] >= window:
+                q.popleft()
+            if len(q) >= limit:
+                return False
+            q.append(now)
+            if len(self.hits) > 5000:                    # forget visitors who went quiet
+                for k in [k for k, v in self.hits.items() if not v or now - v[-1] >= window]:
+                    del self.hits[k]
+            return True
+
+
+limiter = RateLimiter()
+saved_answers = {}                                       # question -> earlier good answer
+saved_answers_lock = threading.Lock()
+
+
+def _question_key(question):
+    return " ".join(question.lower().split()).rstrip("?!. ")
+
+
+@app.before_request
+def demo_read_only():
+    if not _demo() or request.method not in ("POST", "PUT", "PATCH", "DELETE"):
+        return None
+    if request.path == "/receipts/extract":
+        return jsonify({"error": DEMO_SCAN_OFF_MSG, "demo": True}), 403
+    if request.path != "/chat":
+        return jsonify({"error": DEMO_READ_ONLY_MSG, "demo": True}), 403
+    return None
+
+
+@app.route("/config", methods=["GET"])
+def config():
+    cloud = os.environ.get("AGENT_PROVIDER", "ollama").lower() != "ollama"
+    ai = "Cloud AI" if cloud else "Local AI"
+    if not _demo():
+        return jsonify({"demo": False, "ai": ai})
+    return jsonify({"demo": True, "ai": ai, "today": _today(),
+                    "questions_per_hour": app.config["DEMO_QUESTIONS_PER_HOUR"]})
 
 
 # ---------------------------------------------------------------------------
@@ -331,8 +430,26 @@ def chat():
     if len(question) > MAX_QUESTION_CHARS:
         return jsonify({"error": f"Question is too long (max {MAX_QUESTION_CHARS} characters)"}), 400
 
+    has_photo = upload is not None and bool(upload.filename)
+    if _demo() and has_photo:
+        return jsonify({"error": DEMO_SCAN_OFF_MSG, "demo": True}), 403
+
+    # Demo: a question asked before (with no earlier chat) gets the saved answer,
+    # which uses none of the free AI quota and doesn't count towards the limit.
+    cache_key = _question_key(question) if _demo() and not history else None
+    if cache_key:
+        with saved_answers_lock:
+            saved = saved_answers.get(cache_key)
+        if saved:
+            return jsonify({**saved, "cached": True}), 200
+    if _demo() and not limiter.allow(_visitor(), app.config["DEMO_QUESTIONS_PER_HOUR"]):
+        return jsonify({"error": f"You've asked {app.config['DEMO_QUESTIONS_PER_HOUR']} questions "
+                                 "in the last hour. This free demo has a small AI quota, so "
+                                 "please try again later. (The suggestion buttons may still "
+                                 "have saved answers.)", "demo": True}), 429
+
     tmp_path = None
-    if upload is not None and upload.filename:
+    if has_photo:
         suffix = Path(upload.filename).suffix.lower()
         if suffix not in ALLOWED_IMAGE_TYPES:
             return jsonify({"error": "Only .jpg, .jpeg or .png images are supported"}), 400
@@ -349,6 +466,7 @@ def chat():
             image_path=tmp_path,
             receipt_reader=get_receipt_reader() if tmp_path else None,
             history=history,
+            today=_today(),
         )
     finally:
         if tmp_path:
@@ -362,15 +480,19 @@ def chat():
                    if s["tool"] == "check_budget" and s["result"].get("ok")), None)
     insights = next((s["result"]["insights"] for s in reversed(out["steps"])
                      if s["tool"] == "get_insights" and s["result"].get("ok")), None)
-    return jsonify({"answer": out["answer"], "steps": steps, "seconds": out["seconds"],
-                    "draft": out["draft"], "budget": budget, "insights": insights,
-                    "ok": out["ok"]}), 200
+    body = {"answer": out["answer"], "steps": steps, "seconds": out["seconds"],
+            "draft": out["draft"], "budget": budget, "insights": insights, "ok": out["ok"]}
+    if cache_key and out["ok"] and out.get("grounded", True) and not out["draft"]:
+        with saved_answers_lock:
+            if len(saved_answers) < MAX_SAVED_ANSWERS:
+                saved_answers[cache_key] = body
+    return jsonify(body), 200
 
 
 @app.route("/insights", methods=["GET"])
 def insights_api():
     from agent.insights import get_insights
-    result = get_insights(request.args.get("month"))
+    result = get_insights(request.args.get("month"), today=_today())
     return jsonify(result), (200 if result["ok"] else 400)
 
 

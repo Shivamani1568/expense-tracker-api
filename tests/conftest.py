@@ -16,6 +16,7 @@ def client(tmp_path, monkeypatch):
     db.init_db()  # create tables + seed the 9 default categories
 
     app_module.app.config["TESTING"] = True
+    app_module.app.config["DEMO_MODE"] = False   # demo tests switch it on themselves
     # Flask's test client calls the routes in-process: no server, no port.
     with app_module.app.test_client() as client:
         yield client

@@ -514,6 +514,15 @@
   .left-col { display: flex; flex-direction: column; gap: 24px; }
   .left-col .chart-section { margin-top: 0; }
   #expenseList { max-height: 520px; overflow-y: auto; padding-right: 6px; }
+
+  /* Demo banner (live link only) */
+  .demo-banner { display: flex; gap: 12px; align-items: center; margin: 0 0 24px; padding: 12px 16px;
+    border: 1px solid #3a3360; border-radius: 14px; font-size: 0.85rem; color: var(--text-dim);
+    background: linear-gradient(90deg, rgba(108,92,231,0.18), rgba(108,92,231,0.04)); }
+  .demo-banner[hidden] { display: none; }
+  .demo-banner strong { color: var(--text); white-space: nowrap; }
+  .demo-pill { flex-shrink: 0; padding: 3px 10px; border-radius: 999px; font-size: 0.72rem;
+    font-weight: 700; letter-spacing: 0.06em; color: #fff; background: var(--accent); }
 </style>
 </head>
 <body>
@@ -523,6 +532,11 @@
     <h1>Expense Tracker</h1>
     <p>Track where your money goes</p>
   </header>
+
+  <div class="demo-banner fade-in" id="demoBanner" role="note" hidden>
+    <span class="demo-pill">LIVE DEMO</span>
+    <span id="demoText"></span>
+  </div>
 
   <div class="summary-grid" id="summaryCards">
     <div class="summary-card fade-in fade-in-1">
@@ -865,6 +879,9 @@
         showToast('Expense deleted');
         loadExpenses();
         loadSummary();
+      } else {
+        const err = await res.json().catch(() => ({}));
+        showToast(err.error || 'Failed to delete', true);
       }
     } catch (e) {
       showToast('Failed to delete', true);
@@ -1055,6 +1072,29 @@
     chatLog.firstChild.id = 'chatEmpty';
   });
 
+  // --- Demo mode (live link): banner, and hide the features the server turns off
+  async function loadConfig() {
+    try {
+      const res = await fetch(`${API}/config`);
+      const cfg = await res.json();
+      const pill = document.querySelector('.ai-pill');
+      if (pill && cfg.ai) pill.lastChild.textContent = cfg.ai;
+      if (!cfg.demo) return;
+      const day = new Date(cfg.today + 'T00:00:00').toLocaleDateString('en-IN',
+        { day: 'numeric', month: 'short', year: 'numeric' });
+      document.getElementById('demoText').textContent =
+        `Sample data (100 made-up expenses, Sep–Dec 2026), read-only. "Today" is ${day}. ` +
+        `The AI is on a free quota: ${cfg.questions_per_hour} questions per hour per visitor.`;
+      document.getElementById('demoBanner').hidden = false;
+      document.querySelector('.scan-box').style.display = 'none';
+      document.querySelector('.ask-attach').style.display = 'none';
+      document.getElementById('chatEmpty').textContent = 'Ask a question about the sample spending, or tap a suggestion.';
+    } catch (e) {
+      /* no banner if /config can't be read */
+    }
+  }
+
+  loadConfig();
   document.getElementById('date').value = new Date().toISOString().split('T')[0];
   loadCategories();
   loadExpenses();

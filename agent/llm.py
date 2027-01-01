@@ -14,7 +14,9 @@ never cares which model is behind it:
 """
 import json
 import os
+import re
 import socket
+import time
 import urllib.error
 import urllib.request
 from collections import deque
@@ -114,6 +116,25 @@ class FakeLLM:
                 "tool_calls": reply.get("tool_calls", [])}
 
 
+MAX_RETRY_WAIT = 20          # seconds: wait for a per-minute limit to reset, at most this long
+_sleep = time.sleep          # tests replace this so they don't really wait
+
+
+def _retry_wait(error, detail):
+    """Seconds to wait before trying again after a 429, or None if it's not worth waiting."""
+    if re.search(r"per day|\(RPD\)|\(TPD\)", detail, re.I):
+        return None                                   # the daily quota won't come back soon
+    header = (error.headers or {}).get("retry-after")
+    try:
+        wait = float(header) if header else None
+    except ValueError:
+        wait = None
+    if wait is None:
+        m = re.search(r"try again in ([\d.]+)s", detail)
+        wait = float(m.group(1)) if m else None
+    return wait if wait is not None and wait <= MAX_RETRY_WAIT else None
+
+
 GROQ_URL = "https://api.groq.com/openai/v1"
 GROQ_DEFAULT_MODEL = "qwen/qwen3.8-27b"
 
@@ -162,23 +183,38 @@ class OpenAICompatLLM:
             self.url + "/chat/completions", data=json.dumps(body).encode("utf-8"), method="POST",
             headers={"Content-Type": "application/json", "Authorization": f"Bearer {self.api_key}",
                      "User-Agent": "expense-tracker-api/1.0"})
-        try:
-            with urllib.request.urlopen(req, timeout=self.timeout) as resp:
-                data = json.loads(resp.read().decode("utf-8"))
-        except urllib.error.HTTPError as e:
-            if e.code == 429:
-                raise LLMError("The free AI quota is used up for now. Please try again later.") from e
-            if e.code == 401:
-                raise LLMError("The API key is missing or wrong (check GROQ_API_KEY).") from e
-            detail = e.read().decode("utf-8", "replace")[:300]
-            raise LLMError(f"The AI service returned an error ({e.code}): {detail}") from e
-        except (socket.timeout, TimeoutError) as e:
-            raise LLMError(f"The AI service took longer than {self.timeout} s to answer.") from e
-        except urllib.error.URLError as e:
-            raise LLMError("Cannot reach the AI service. Check the internet connection.") from e
+        for attempt in range(3):
+            try:
+                with urllib.request.urlopen(req, timeout=self.timeout) as resp:
+                    data = json.loads(resp.read().decode("utf-8"))
+                break
+            except urllib.error.HTTPError as e:
+                if e.code != 429:
+                    self._raise_http(e)
+                detail = e.read().decode("utf-8", "replace")
+                wait = _retry_wait(e, detail)
+                if wait is None or attempt == 2:
+                    if re.search(r"per day|\(RPD\)|\(TPD\)", detail, re.I):
+                        raise LLMError("The demo's free AI quota for today is used up. "
+                                       "Please try again tomorrow.") from e
+                    raise LLMError("The free AI quota is used up for now. "
+                                   "Please try again in a minute.") from e
+                _sleep(wait + 0.5)                    # per-minute limit: wait, then try again
+            except (socket.timeout, TimeoutError) as e:
+                raise LLMError(f"The AI service took longer than {self.timeout} s to answer.") from e
+            except urllib.error.URLError as e:
+                raise LLMError("Cannot reach the AI service. Check the internet connection.") from e
         msg = (data.get("choices") or [{}])[0].get("message", {})
         return {"content": msg.get("content") or "",
                 "tool_calls": _clean_tool_calls(msg.get("tool_calls"))}
+
+    @staticmethod
+    def _raise_http(e):
+        """Turn an HTTP error (not 429) into a friendly LLMError."""
+        if e.code == 401:
+            raise LLMError("The API key is missing or wrong (check GROQ_API_KEY).") from e
+        detail = e.read().decode("utf-8", "replace")[:300]
+        raise LLMError(f"The AI service returned an error ({e.code}): {detail}") from e
 
 
 def get_llm():
