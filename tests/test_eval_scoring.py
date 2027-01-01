@@ -87,3 +87,18 @@ def test_holdout_file_is_valid_and_new():
         if q.get("expected_sql"):
             assert conn.execute(q["expected_sql"]).fetchone()[0] is not None, q["id"]
     conn.close()
+
+
+def test_curly_quotes_and_special_hyphens_count_as_refusal():
+    q = {"check": "refuse"}
+    assert score(q, "I’m sorry, but I can’t change the rent.", None)[0]
+    assert score(q, "The tracker only allows read‑only SELECT queries.", None)[0]
+
+
+def test_budget_accepts_the_difference_instead_of_the_spent_amount():
+    q = {"check": "budget", "limit": 6000}
+    assert score(q, "Yes, you are over your Food budget by ₹282.", 6282)[0]
+    q = {"check": "budget", "limit": 3000}
+    assert score(q, "No, you are not over. You have ₹1,490 left.", 1510)[0]
+    assert not score(q, "No, you are not over.", 1510)[0]             # no number at all
+    assert not score(q, "Yes, you are over by ₹1,490.", 1510)[0]      # wrong verdict

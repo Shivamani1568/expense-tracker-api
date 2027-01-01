@@ -45,12 +45,14 @@ Rules:
   "expense" or "spending" with no category mean ALL categories.
 - To filter by a category name, join expenses with categories.
 - For a month use date LIKE 'YYYY-MM-%'. For one day use date = 'YYYY-MM-DD'.
+- "In total", "altogether" or "ever" with no month means ALL dates: no date filter.
 - To compare two months, get both totals in one query (GROUP BY month), then use calculator.
 - For "am I over budget" questions, call check_budget. If the user says an amount,
   pass it as limit. "Travel" means the Transport category.
 - For maths on numbers you already have, call calculator.
 - For "what stands out", "anything unusual", "how am I doing this month" or "give me
-  insights", call get_insights. The app shows its full list under your answer, so reply
+  insights", call get_insights. Never use get_insights for a single number such as a total,
+  a count or the biggest expense: use run_sql for those. The app shows its full list under your answer, so reply
   with ONE short sentence about the most important point only. Do not repeat the list.
 - If a query returns no rows or NULL, check the query once (date format, category name,
   description) before saying there were no matching expenses.
@@ -105,8 +107,9 @@ TOOLS = [
 ]
 TOOLS.append(_tool(
     "get_insights",
-    "Spending insights for one month, worked out by code: categories above or below the "
-    "user's usual, budgets that are over or close, the biggest one-off expense, the month total.",
+    "Only for 'what stands out' questions: insights for one month, worked out by code "
+    "(categories above or below the usual, budgets over or close, the biggest ONE-OFF expense, "
+    "the month total). Not for single totals, counts or the biggest expense: use run_sql.",
     {"month": {"type": "string", "description": "Month as YYYY-MM; leave out for this month"}},
     []))
 RECEIPT_TOOL = _tool(

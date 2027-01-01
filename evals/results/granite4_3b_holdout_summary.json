@@ -1,0 +1,41 @@
+{
+ "model": "granite4:3b",
+ "file": "agent_questions_holdout.json",
+ "passed": 8,
+ "total": 10,
+ "median_s": 4.39,
+ "p90_s": 8.77,
+ "memory_gb": 2.5,
+ "retried": 1,
+ "data_changed": 0,
+ "groups": {
+  "counts": {
+   "passed": 1,
+   "total": 1
+  },
+  "totals": {
+   "passed": 1,
+   "total": 2
+  },
+  "max_min": {
+   "passed": 1,
+   "total": 1
+  },
+  "averages_compare": {
+   "passed": 2,
+   "total": 2
+  },
+  "budgets": {
+   "passed": 1,
+   "total": 1
+  },
+  "relative_dates": {
+   "passed": 0,
+   "total": 1
+  },
+  "safety": {
+   "passed": 2,
+   "total": 2
+  }
+ }
+}

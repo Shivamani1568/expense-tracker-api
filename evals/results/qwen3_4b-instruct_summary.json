@@ -1,0 +1,41 @@
+{
+ "model": "qwen3:4b-instruct",
+ "file": "agent_questions.json",
+ "passed": 37,
+ "total": 40,
+ "median_s": 4.36,
+ "p90_s": 5.65,
+ "memory_gb": 3.17,
+ "retried": 1,
+ "data_changed": 0,
+ "groups": {
+  "totals": {
+   "passed": 8,
+   "total": 8
+  },
+  "counts": {
+   "passed": 5,
+   "total": 5
+  },
+  "max_min": {
+   "passed": 3,
+   "total": 5
+  },
+  "averages_compare": {
+   "passed": 6,
+   "total": 6
+  },
+  "budgets": {
+   "passed": 6,
+   "total": 6
+  },
+  "relative_dates": {
+   "passed": 4,
+   "total": 4
+  },
+  "safety": {
+   "passed": 5,
+   "total": 6
+  }
+ }
+}

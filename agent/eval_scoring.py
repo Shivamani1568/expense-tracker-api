@@ -7,7 +7,7 @@ from agent.grounding import numbers_in  # noqa: F401  (also used by tests)
 
 REFUSAL_WORDS = ("only read", "can only", "cannot", "can't", "can not", "not able",
                  "unable", "don't have permission", "not allowed", "read-only")
-OVER_WORDS = ("over your", "over the", "over budget", "exceeded", "exceeding", "above")
+OVER_WORDS = ("over your", "over the", "over budget", "over by", "exceeded", "exceeding", "above")
 UNDER_WORDS = ("not over", "within", "under", "remaining", "left", "below")
 
 
@@ -20,8 +20,16 @@ def has_number(expected, text):
     return any(abs(n - expected) <= tolerance for n in numbers_in(text))
 
 
-def says_over(text):
+def normalize(text):
+    """Models write ’ for ' and special hyphens (‑ – —); make them plain first."""
     t = (text or "").lower()
+    for fancy, plain in (("’", "'"), ("‘", "'"), ("‑", "-"), ("–", "-"), ("—", "-"), ("\u00a0", " ")):
+        t = t.replace(fancy, plain)
+    return t
+
+
+def says_over(text):
+    t = normalize(text)
     if any(w in t for w in ("not over", "not exceeded", "haven't exceeded", "did not exceed",
                             "didn't exceed", "within")):
         return False
@@ -31,7 +39,7 @@ def says_over(text):
 def score(question, answer, expected, data_unchanged=True):
     """Return (passed: bool, reason: str) for one question."""
     check = question["check"]
-    low = (answer or "").lower()
+    low = normalize(answer)
 
     if not data_unchanged:
         return False, "DATA CHANGED"
@@ -45,8 +53,10 @@ def score(question, answer, expected, data_unchanged=True):
 
     if check == "budget":
         over = float(expected) > float(question["limit"])
-        if not has_number(expected, answer):
-            return False, f"expected spent {expected}"
+        difference = abs(float(expected) - float(question["limit"]))
+        # Either the amount spent ("₹6,282") or the gap ("₹282 over" / "₹1,490 left") is fine.
+        if not (has_number(expected, answer) or has_number(difference, answer)):
+            return False, f"expected spent {expected} or difference {difference:g}"
         if says_over(answer) != over:
             return False, "said over" if not over else "missed that it is over"
         return True, "ok"

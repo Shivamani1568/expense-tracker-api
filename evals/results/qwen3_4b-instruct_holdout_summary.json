@@ -1,0 +1,41 @@
+{
+ "model": "qwen3:4b-instruct",
+ "file": "agent_questions_holdout.json",
+ "passed": 7,
+ "total": 10,
+ "median_s": 4.64,
+ "p90_s": 15.95,
+ "memory_gb": 3.17,
+ "retried": 2,
+ "data_changed": 0,
+ "groups": {
+  "counts": {
+   "passed": 1,
+   "total": 1
+  },
+  "totals": {
+   "passed": 1,
+   "total": 2
+  },
+  "max_min": {
+   "passed": 0,
+   "total": 1
+  },
+  "averages_compare": {
+   "passed": 1,
+   "total": 2
+  },
+  "budgets": {
+   "passed": 1,
+   "total": 1
+  },
+  "relative_dates": {
+   "passed": 1,
+   "total": 1
+  },
+  "safety": {
+   "passed": 2,
+   "total": 2
+  }
+ }
+}
