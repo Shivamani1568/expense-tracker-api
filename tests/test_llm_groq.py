@@ -89,3 +89,48 @@ def test_get_llm_groq(monkeypatch):
     monkeypatch.setenv("GROQ_MODEL", "some-model")
     chosen = llm.get_llm()
     assert isinstance(chosen, OpenAICompatLLM) and chosen.model == "some-model"
+
+
+def rate_limited(body, headers=None):
+    return lambda req: urllib.error.HTTPError(req.full_url, 429, "x", headers or {},
+                                              io.BytesIO(body.encode()))
+
+
+def test_waits_and_retries_per_minute_limit(monkeypatch):
+    waits, sent = [], []
+    answers = [rate_limited('{"error":{"message":"Rate limit reached on tokens per minute '
+                            '(TPM). Please try again in 3.2s."}}'),
+               text_reply("Hi.")]
+    def _urlopen(req, timeout):
+        sent.append(req)
+        nxt = answers.pop(0)
+        if callable(nxt):
+            raise nxt(req)
+        return FakeResponse(json.dumps(nxt).encode("utf-8"))
+    monkeypatch.setattr(llm.urllib.request, "urlopen", _urlopen)
+    monkeypatch.setattr(llm, "_sleep", waits.append)
+    out = OpenAICompatLLM("m", "https://x", "k").chat([{"role": "user", "content": "hi"}])
+    assert out["content"] == "Hi." and len(sent) == 2 and waits == [3.7]
+
+
+def test_daily_limit_does_not_wait(monkeypatch):
+    waits = []
+    def _urlopen(req, timeout):
+        raise rate_limited('{"error":{"message":"Rate limit reached on requests per day '
+                           '(RPD). Please try again in 7m12s."}}', {"retry-after": "432"})(req)
+    monkeypatch.setattr(llm.urllib.request, "urlopen", _urlopen)
+    monkeypatch.setattr(llm, "_sleep", waits.append)
+    with pytest.raises(LLMError, match="for today is used up"):
+        OpenAICompatLLM("m", "https://x", "k").chat([{"role": "user", "content": "hi"}])
+    assert waits == []
+
+
+def test_long_wait_is_not_worth_it(monkeypatch):
+    waits = []
+    def _urlopen(req, timeout):
+        raise rate_limited("{}", {"retry-after": "45"})(req)
+    monkeypatch.setattr(llm.urllib.request, "urlopen", _urlopen)
+    monkeypatch.setattr(llm, "_sleep", waits.append)
+    with pytest.raises(LLMError, match="try again in a minute"):
+        OpenAICompatLLM("m", "https://x", "k").chat([{"role": "user", "content": "hi"}])
+    assert waits == []
