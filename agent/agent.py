@@ -215,7 +215,13 @@ def run_agent(question, llm=None, max_steps=MAX_STEPS, today=None,
          "draft": dict or None}   # draft = receipt draft for the Add Expense form
     """
     start = time.time()
-    llm = llm or get_llm()
+    if llm is None:
+        try:
+            llm = get_llm()
+        except LLMError as setup_error:          # e.g. GROQ_API_KEY not set on the server
+            return {"answer": f"The AI model is not available: {setup_error}", "steps": [],
+                    "ok": False, "draft": None, "grounded": True, "retried": False,
+                    "seconds": 0.0}
     today = today or date.today().isoformat()
     this_month, last_month = _this_and_last_month(today)
     system = (SYSTEM_PROMPT.format(today=today, this_month=this_month, last_month=last_month)
