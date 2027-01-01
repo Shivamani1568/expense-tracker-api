@@ -1,0 +1,16 @@
+# never send secrets or personal data into the image
+.env
+expenses.db
+demo.db
+data/
+venv/
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.git/
+.github/
+*.code-workspace
+models/
+screenshot.png
+results/

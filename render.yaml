@@ -1,0 +1,18 @@
+# Render Blueprint: the public live demo (free plan).
+# The Groq key is NOT here: Render asks for it when you create the service.
+services:
+  - type: web
+    name: expense-tracker-demo
+    runtime: docker
+    plan: free
+    region: singapore
+    branch: main
+    autoDeploy: true
+    healthCheckPath: /config
+    envVars:
+      - key: GROQ_API_KEY
+        sync: false
+      - key: GROQ_MODEL
+        value: qwen/qwen3.8-27b
+      - key: DEMO_QUESTIONS_PER_HOUR
+        value: "10"
