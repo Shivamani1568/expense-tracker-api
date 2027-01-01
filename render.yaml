@@ -1,18 +1,26 @@
-# Render Blueprint: the public live demo (free plan).
-# The Groq key is NOT here: Render asks for it when you create the service.
+# Render settings for the public live demo, written down so they live in git.
+# This matches the existing service "expense-tracker" (native Python runtime, free plan).
+# The Groq key is NOT here: it is set by hand in Render's Environment page.
+# (The Dockerfile runs the same demo in a container, for anyone without Render.)
 services:
   - type: web
-    name: expense-tracker-demo
-    runtime: docker
+    name: expense-tracker
+    runtime: python
     plan: free
     region: singapore
     branch: main
     autoDeploy: true
+    buildCommand: pip install -r requirements-demo.txt && python scripts/seed_demo_data.py
+    startCommand: gunicorn app:app --bind 0.0.0.0:$PORT --workers 1 --threads 4 --timeout 120 --access-logfile -
     healthCheckPath: /config
     envVars:
-      - key: GROQ_API_KEY
-        sync: false
+      - key: DEMO_MODE
+        value: "1"
+      - key: AGENT_PROVIDER
+        value: groq
+      - key: EXPENSES_DB
+        value: demo.db
       - key: GROQ_MODEL
         value: qwen/qwen3.8-27b
-      - key: DEMO_QUESTIONS_PER_HOUR
-        value: "10"
+      - key: GROQ_API_KEY
+        sync: false
