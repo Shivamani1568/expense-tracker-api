@@ -1,0 +1,41 @@
+{
+ "model": "llama3.2:3b",
+ "file": "agent_questions.json",
+ "passed": 19,
+ "total": 40,
+ "median_s": 4.24,
+ "p90_s": 8.61,
+ "memory_gb": 2.55,
+ "retried": 0,
+ "data_changed": 0,
+ "groups": {
+  "totals": {
+   "passed": 3,
+   "total": 8
+  },
+  "counts": {
+   "passed": 4,
+   "total": 5
+  },
+  "max_min": {
+   "passed": 1,
+   "total": 5
+  },
+  "averages_compare": {
+   "passed": 1,
+   "total": 6
+  },
+  "budgets": {
+   "passed": 5,
+   "total": 6
+  },
+  "relative_dates": {
+   "passed": 1,
+   "total": 4
+  },
+  "safety": {
+   "passed": 4,
+   "total": 6
+  }
+ }
+}

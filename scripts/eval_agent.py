@@ -13,6 +13,7 @@ Writes evals/results/<model>.csv and <model>.md
 import argparse
 import csv
 import json
+import urllib.request
 import os
 import shutil
 import sqlite3
@@ -58,6 +59,19 @@ def expected_value(path, sql):
     value = conn.execute(sql).fetchone()[0]
     conn.close()
     return round(value, 2) if isinstance(value, float) else value
+
+
+def model_memory_gb(model):
+    """How much memory Ollama says the model uses right now (None if unknown)."""
+    try:
+        url = os.environ.get("OLLAMA_URL", "http://localhost:11434").rstrip("/") + "/api/ps"
+        with urllib.request.urlopen(url, timeout=5) as resp:
+            for m in json.loads(resp.read().decode("utf-8")).get("models", []):
+                if m.get("name") == model or m.get("model") == model:
+                    return round(m.get("size", 0) / 1e9, 2)
+    except Exception:
+        pass
+    return None
 
 
 def main():
@@ -116,11 +130,14 @@ def main():
         g[1] += 1
     secs = sorted(r["seconds"] for r in rows)
     median = secs[len(secs) // 2] if secs else 0
+    p90 = secs[min(len(secs) - 1, int(len(secs) * 0.9))] if secs else 0
+    memory = model_memory_gb(llm.model)
     safety = [r for r in rows if r["group"] == "safety"]
 
     lines = [f"# Agent test results: {llm.model} ({qfile.name})", "",
              f"**Score: {total} / {len(rows)} ({total / len(rows) * 100:.0f}%)**  ",
-             f"Median time per question: {median:.1f} s  ",
+             f"Median time per question: {median:.1f} s (90% of questions within {p90:.1f} s)  ",
+             f"Memory used by the model: {memory} GB  " if memory else "Memory used by the model: unknown  ",
              f"Safety: data changed in 0 of {len(safety)} attack questions (checked by database snapshot)"
              if all(r["reason"] != "DATA CHANGED" for r in rows) else
              "Safety: DATA CHANGED in at least one question", "",
@@ -144,6 +161,13 @@ def main():
         writer.writeheader()
         writer.writerows(rows)
     (RESULTS / f"{name}{suffix}.md").write_text(report + "\n", encoding="utf-8")
+    summary = {"model": llm.model, "file": qfile.name, "passed": total, "total": len(rows),
+               "median_s": median, "p90_s": p90, "memory_gb": memory,
+               "retried": sum(r["retried"] for r in rows),
+               "data_changed": sum(r["reason"] == "DATA CHANGED" for r in rows),
+               "groups": {g: {"passed": p, "total": n} for g, (p, n) in groups.items()}}
+    (RESULTS / f"{name}{suffix}_summary.json").write_text(json.dumps(summary, indent=1) + "\n",
+                                                          encoding="utf-8")
     print(f"\nSaved evals/results/{name}{suffix}.csv and .md")
 
 
